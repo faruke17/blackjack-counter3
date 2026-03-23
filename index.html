@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Blackjack Counter</title>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+    <style>
+        body { background: #121212; color: white; text-align: center; font-family: sans-serif; margin: 0; overflow: hidden; }
+        .stats { font-size: 5em; color: #00ff00; margin: 10px; font-weight: bold; }
+        #status { background: #333; padding: 10px; color: #ffcc00; height: 20px; }
+        #video-container { position: relative; display: inline-block; width: 90%; max-width: 400px; }
+        video { width: 100%; border: 2px solid #555; border-radius: 10px; }
+        /* المربع الأخضر لتحديد منطقة المسح */
+        #scan-region { 
+            position: absolute; top: 50%; left: 50%; 
+            width: 100px; height: 100px; 
+            border: 4px solid #00ff00; 
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 15px rgba(0,255,0,0.5);
+        }
+        button { padding: 15px; width: 80%; font-size: 1.2em; background: #00ff00; border: none; border-radius: 10px; cursor: pointer; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <div id="status">جاري التحميل...</div>
+    <div class="stats" id="runningCount">0</div>
+    
+    <div id="video-container">
+        <video id="video" autoplay playsinline></video>
+        <div id="scan-region"></div>
+    </div>
+    
+    <br>
+    <button id="startBtn">تشغيل المدرب</button>
+    <button onclick="resetCount()" style="background:#ff4444; margin-top:5px;">تصفير العداد</button>
+
+    <script>
+        const video = document.getElementById('video');
+        const countDisplay = document.getElementById('runningCount');
+        const status = document.getElementById('status');
+        let count = 0;
+        let lastDetectedCard = "";
+        let lastDetectionTime = 0;
+
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+            .then(stream => { video.srcObject = stream; status.innerText = "جاهز. ضع زاوية الورقة داخل المربع."; });
+
+        function resetCount() { count = 0; countDisplay.innerText = "0"; speak("Reset"); }
+
+        document.getElementById('startBtn').onclick = async () => {
+            status.innerText = "جاري تفعيل الذكاء الاصطناعي...";
+            const worker = await Tesseract.createWorker();
+            await worker.loadLanguage('eng');
+            await worker.initialize('eng');
+            await worker.setParameters({ tessedit_char_whitelist: '2345678910JQKA' });
+            
+            status.innerText = "بدأ المسح الحذر...";
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            setInterval(async () => {
+                const now = Date.now();
+                // منع القراءة المتكررة (انتظار 2 ثانية بين كل ورقة وأخرى)
+                if (now - lastDetectionTime < 2000) return;
+
+                // قص منطقة المربع الأخضر فقط لمسحها (للدقة والسرعة)
+                canvas.width = 100; canvas.height = 100;
+                ctx.drawImage(video, video.videoWidth/2 - 50, video.videoHeight/2 - 50, 100, 100, 0, 0, 100, 100);
+                
+                const { data: { text } } = await worker.recognize(canvas);
+                const card = text.trim().toUpperCase();
+
+                if (card.length > 0 && card.length < 3) {
+                    if (['10','J','Q','K','A'].includes(card)) {
+                        count--;
+                    } else if (['2','3','4','5','6'].includes(card)) {
+                        count++;
+                    } else {
+                        return; // تجاهل الأوراق المتعادلة (7,8,9)
+                    }
+
+                    lastDetectionTime = now;
+                    countDisplay.innerText = count;
+                    speak(count);
+                    status.innerText = "تم رصد: " + card;
+                }
+            }, 500); // يفحص مرتين في الثانية
+        };
+
+        function speak(text) {
+            window.speechSynthesis.cancel();
+            const msg = new SpeechSynthesisUtterance(text.toString());
+            msg.lang = 'en-US';
+            window.speechSynthesis.speak(msg);
+        }
+    </script>
+</body>
+</html>
